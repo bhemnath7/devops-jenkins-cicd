@@ -1,0 +1,13 @@
+{
+  "name": "devops-jenkins-cicd",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A small HTTP service for a Jenkins and Docker CI/CD demonstration.",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  }
+}
