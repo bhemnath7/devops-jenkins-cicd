@@ -151,6 +151,17 @@ docker compose down
 
 Start it again with `docker compose up -d`. The deployed application container is managed separately by the pipeline and continues running until replaced or explicitly removed.
 
+## Verification status
+
+Verified locally:
+
+- All three application tests pass on Windows and inside the Docker test image.
+- Both Docker image targets build; a runtime container starts and responds on `/` and `/health`.
+- Docker Compose configuration validates, and the Jenkins controller image builds with the required plugins.
+- Jenkins serves its first-run setup page on localhost; the controller's Docker CLI, Buildx plugin, and mounted engine connection respond successfully.
+
+The Jenkins pipeline itself and an automatic GitHub-triggered run still require the one-time Jenkins administrator setup, a GitHub repository, and the Pipeline job configuration described above. No GitHub repository was created and no code was pushed.
+
 ## Screenshots
 
 No screenshots are included yet. After the first successful local run, capture the Jenkins job's green stage view and the application response at `http://localhost:3000/health`, then add the images to a `screenshots/` directory and link them here.
