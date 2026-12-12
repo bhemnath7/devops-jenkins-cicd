@@ -173,3 +173,4 @@ No screenshots are included yet. After the first successful local run, capture t
 3. **How do you create and configure Jenkins pipelines?** Install the needed Jenkins plugins, create a Pipeline job that loads a `Jenkinsfile` from source control, configure repository credentials if needed, and set up a push trigger or SCM polling.
 4. **What are common pipeline stages?** Checkout, build, test, package, and deploy. This assignment demonstrates checkout, image build, automated tests, and deployment.
 5. **Declarative versus scripted pipelines?** Declarative pipelines use a structured `pipeline {}` syntax with defined sections such as `agent`, `stages`, and `post`. Scripted pipelines use Groovy code inside `node {}` and allow more procedural control, but require more code and structure to maintain.
+jenkins working
