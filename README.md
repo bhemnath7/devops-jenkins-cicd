@@ -1,176 +1,241 @@
 # DevOps Jenkins CI/CD
 
-A small, dependency-free Node.js HTTP service used to demonstrate an end-to-end Jenkins and Docker pipeline. Jenkins checks out this repository, builds separate test and runtime images, runs the automated tests, and replaces the deployed container only after the tests pass.
+## Project overview
+
+This project demonstrates a working, locally hosted CI/CD pipeline for a lightweight Node.js HTTP application. Jenkins checks out the public GitHub repository, builds Docker images, runs the automated test suite, and deploys the application in a Docker container.
+
+**GitHub repository:** [bhemnath7/devops-jenkins-cicd](https://github.com/bhemnath7/devops-jenkins-cicd)
+
+Jenkins and the deployed application run locally using Docker Desktop. Jenkins checks the repository for commits on a schedule; a public Jenkins endpoint or GitHub webhook is not required.
+
+## Objectives
+
+- Automate source checkout, Docker image builds, application tests, and deployment.
+- Run the same application tests locally and in the Docker-based Jenkins pipeline.
+- Trigger pipeline builds automatically when SCM polling detects a repository change.
+- Keep Jenkins and the deployed application accessible on the local machine without a paid cloud service.
+
+## Technology stack
+
+| Technology | Purpose |
+| --- | --- |
+| Jenkins LTS | Runs the declarative pipeline and polls the GitHub repository. |
+| Docker Desktop and Docker Compose | Run Jenkins, build application images, and run the deployed application. |
+| Node.js 24 | Runs the application and its built-in automated test runner. |
+| Git and GitHub | Store the source code and provide the repository Jenkins monitors. |
+
+The application uses Node.js built-in modules; no application packages need to be installed.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    Dev[Developer pushes a change] --> GH[GitHub repository]
-    GH -->|SCM polling every 5 minutes| Jenkins[Jenkins Pipeline]
-    GH -.->|Optional webhook when Jenkins is publicly reachable| Jenkins
-    Jenkins --> Checkout[Checkout]
-    Checkout --> Build[Build test and runtime Docker images]
-    Build --> Test[Run automated tests]
-    Test -->|Only when tests pass| Deploy[Replace application container]
-    Deploy --> App[HTTP service on localhost:3000]
+    Dev[Developer pushes a commit] --> GH[GitHub repository]
+    Jenkins[Jenkins on Windows via Docker Desktop] -->|SCM polling every 5 minutes| GH
+    GH -->|New commit discovered| Checkout[Checkout]
+    Checkout --> Build[Build runtime and test images]
+    Build --> Test[Run automated tests in Docker]
+    Test -->|Tests pass| Deploy[Deploy application container]
+    Deploy --> Docker[Docker Desktop engine]
+    Docker --> App[Application at localhost:3000]
+    User[Local browser or client] -->|HTTP| App
 ```
 
-Jenkins runs locally in Docker and uses the Docker Desktop engine through the mounted Docker socket. Its web interface is bound to `127.0.0.1:8080`; the deployed application is bound to `127.0.0.1:3000`.
+Jenkins is available at [http://localhost:8080](http://localhost:8080). The deployed application is available at [http://localhost:3000](http://localhost:3000), with its health endpoint at [http://localhost:3000/health](http://localhost:3000/health). Both services bind to the local machine only.
 
-## Technology
+## Project structure
 
-- Jenkins LTS with the Pipeline, Git, and GitHub plugins
-- Docker Desktop and Docker Compose
-- Node.js 24 using only built-in modules; no application packages to install
-- Node's built-in test runner (`node --test`)
+```text
+.
+├── .dockerignore         # Files excluded from Docker build contexts
+├── .gitignore            # Excludes local credentials, dependencies, and generated files
+├── Dockerfile            # Test and runtime application image targets
+├── Dockerfile.jenkins    # Jenkins controller image with Docker CLI and required plugins
+├── docker-compose.yml    # Local Jenkins service, ports, socket mount, and persistent volume
+├── Jenkinsfile           # Declarative checkout, build, test, and deploy pipeline
+├── package.json          # Application metadata and start/test scripts
+├── server.js             # HTTP application
+├── test/
+│   └── server.test.js    # Automated endpoint tests
+└── README.md
+```
 
 ## Prerequisites
 
-- Windows 11 with Docker Desktop installed and running in **Linux containers** mode (WSL 2 backend recommended)
-- Git and a GitHub account
-- Node.js 24 for running tests directly on Windows (optional; tests also run in Docker)
-- Internet access for the initial Jenkins, Jenkins plugin, Node, and GitHub downloads
+- Windows 11.
+- Docker Desktop running with Linux containers enabled.
+- Git.
+- A GitHub account with access to the project repository.
+- Node.js 24 is optional for running application tests directly on Windows; Docker can run the tests without a host Node.js installation.
 
-Check Docker before starting:
+Open PowerShell in the cloned project directory and confirm Docker is running:
 
 ```powershell
 docker info
 docker compose version
 ```
 
-If `docker info` cannot connect to the engine, start Docker Desktop and wait for it to finish starting before continuing.
+If `docker info` cannot reach the engine, start Docker Desktop and wait for startup to finish.
 
-## Start Jenkins
+## Application setup
 
-From the project directory in PowerShell:
-
-```powershell
-docker compose up --build -d
-docker compose ps
-```
-
-The first build downloads the Jenkins and Docker CLI base images and installs the Jenkins Pipeline, Git, and GitHub plugins. To check that the Jenkins container can reach the Docker engine:
-
-```powershell
-docker exec devops-jenkins docker version
-```
-
-Retrieve the one-time Jenkins administrator password:
-
-```powershell
-docker exec devops-jenkins cat /var/jenkins_home/secrets/initialAdminPassword
-```
-
-Open [http://localhost:8080](http://localhost:8080), enter the password, and finish the Jenkins setup wizard by creating an administrator account. The named `jenkins_home` volume preserves Jenkins configuration and build history when the container is restarted.
-
-### Docker access and local security
-
-The Jenkins container mounts `/var/run/docker.sock` so pipeline steps can build images and start containers with the Docker Desktop engine. It runs as root inside the container to avoid Docker socket permission mismatches across Windows and Docker Desktop versions. Access to the Docker socket is effectively host-level control: this setup is intended only for a trusted, local demonstration. Jenkins is bound to loopback and should not be exposed to the internet or an untrusted network.
-
-If port 8080 is already occupied, choose another local port when starting Jenkins:
-
-```powershell
-$env:JENKINS_HTTP_PORT = "8081"
-docker compose up --build -d
-```
-
-Then open `http://localhost:8081`.
-
-## GitHub integration
-
-Create a **new** GitHub repository named `devops-jenkins-cicd`. Decide whether it should be public or private; this project does not create a repository or push code on your behalf.
-
-To publish from PowerShell after you have reviewed the files and chosen the repository visibility:
-
-```powershell
-git init -b main
-git add .
-git commit -m "Add Jenkins Docker CI/CD demonstration"
-gh repo create devops-jenkins-cicd --source . --remote origin
-git push -u origin main
-```
-
-GitHub CLI will prompt for public or private visibility if it is not supplied. Add no secrets to the repository. For a private repository, create a Jenkins credential in **Manage Jenkins → Credentials** and select it in the pipeline job; do not put a token in the `Jenkinsfile`, Compose file, or Git URL.
-
-### Create the Jenkins pipeline job
-
-1. In Jenkins, select **New Item**, enter `devops-jenkins-cicd`, select **Pipeline**, and choose **OK**.
-2. Under **Pipeline**, choose **Pipeline script from SCM**, select **Git**, and enter the new repository's HTTPS clone URL.
-3. If the repository is private, select the Jenkins credential you created. Set the branch to `*/main` and the script path to `Jenkinsfile`.
-4. Save the job and select **Build Now** for the first run.
-
-The `Jenkinsfile` polls the configured GitHub branch approximately every five minutes. Jenkins must remain running, and the repository must be reachable from the Jenkins container. This polling fallback works without a public endpoint and is the trigger to use for a local Windows installation.
-
-The pipeline also declares a GitHub push trigger. To use it, configure the GitHub repository webhook at **Settings → Webhooks** with payload URL `https://<your-public-jenkins-host>/github-webhook/` and content type `application/json`. GitHub must be able to reach that HTTPS endpoint. A Jenkins instance bound to localhost is **not** publicly reachable; do not expose this local, demo-configured Jenkins instance to the internet just to enable webhooks.
-
-## Pipeline stages
-
-The declarative `Jenkinsfile` contains these stages:
-
-1. **Checkout** — checks out the revision configured for the Jenkins job.
-2. **Build** — builds a runtime image and a separate test image from the same commit.
-3. **Test** — runs `npm test` inside the test image. A failing test stops the pipeline before deployment.
-4. **Deploy** — removes the prior named application container, starts the new image on `localhost:3000`, and checks its health endpoint. Re-running a successful deployment replaces the same container rather than creating duplicates.
-
-Concurrent builds are disabled to prevent deployment races. The image tag is the Jenkins build number, and the container name is stable across successful runs.
-
-## Run and verify the application
-
-Run the unit tests directly on Windows without installing packages:
+Run the application tests on Windows without installing dependencies:
 
 ```powershell
 npm test
 ```
 
-To build and run the application image independently of Jenkins:
+Start the application directly on Windows:
+
+```powershell
+npm start
+```
+
+The server listens on port `3000` by default. In another PowerShell window, check the endpoints:
+
+```powershell
+curl.exe --fail --show-error http://localhost:3000/
+curl.exe --fail --show-error http://localhost:3000/health
+```
+
+The health endpoint responds with `{"status":"ok"}`. Press `Ctrl+C` in the server window to stop a locally started process.
+
+## Docker implementation
+
+The root `Dockerfile` defines two targets from `node:24-alpine`:
+
+- `test` contains the test files and runs `npm test`.
+- `runtime` contains the production application, runs as the non-root `node` user, and listens on container port `3000`.
+
+Build both application image targets and run the tests in a container:
 
 ```powershell
 docker build --target runtime --tag devops-jenkins-cicd:local .
-docker run --detach --name devops-jenkins-cicd-manual --publish 127.0.0.1:3000:3000 devops-jenkins-cicd:local
-curl.exe --fail --show-error http://localhost:3000/health
-curl.exe --fail --show-error http://localhost:3000/
-docker rm --force devops-jenkins-cicd-manual
+docker build --target test --tag devops-jenkins-cicd-test:local .
+docker run --rm devops-jenkins-cicd-test:local
 ```
 
-After a successful Jenkins build, check the deployed service:
+The Jenkins pipeline deploys the stable container name `devops-jenkins-cicd` and publishes it on `127.0.0.1:3000`. To inspect the running deployment:
 
 ```powershell
+docker ps --filter "name=devops-jenkins-cicd"
 curl.exe --fail --show-error http://localhost:3000/health
+```
+
+The deployment uses the Jenkins build number as its image tag. Each successful deployment replaces the existing named application container, starts the new image, and checks `/health` before the pipeline succeeds.
+
+## Jenkins setup and configuration
+
+Jenkins is already configured for this project and runs locally as the `devops-jenkins` Docker Compose service. The controller image is defined in `Dockerfile.jenkins`; it includes the Docker CLI and the Jenkins Pipeline, Git, and GitHub plugins. The Compose configuration persists Jenkins data in a named `jenkins_home` volume and binds the web interface to `127.0.0.1:8080`.
+
+To start or restart the existing Jenkins service from PowerShell:
+
+```powershell
+docker compose up --build --detach
+docker compose ps
+```
+
+Open [http://localhost:8080](http://localhost:8080) and select the `devops-jenkins-cicd` job to see its build history and stage results. The existing job loads the `Jenkinsfile` from the GitHub repository using **Pipeline script from SCM** and the `main` branch.
+
+Confirm that the Jenkins container can access the Docker Desktop engine:
+
+```powershell
+docker exec devops-jenkins docker version
+docker exec devops-jenkins docker buildx version
+```
+
+The Compose file supports changing the local Jenkins host port if `8080` is already in use:
+
+```powershell
+$env:JENKINS_HTTP_PORT = "8081"
+docker compose up --build --detach
+```
+
+With that setting, open [http://localhost:8081](http://localhost:8081). The application remains on port `3000`.
+
+**Docker socket security:** Jenkins mounts `/var/run/docker.sock` so pipeline commands can build images and start containers using the host Docker Desktop engine. Access to this socket grants extensive control over the Docker host. This setup is intended for a trusted local demonstration: keep Jenkins bound to loopback, restrict access to the machine, and do not expose this Jenkins controller or its Docker socket to an untrusted network.
+
+## Jenkins pipeline stages
+
+The declarative `Jenkinsfile` runs these four stages:
+
+1. **Checkout** — checks out the revision selected by the Jenkins SCM job.
+2. **Build** — builds the application `runtime` and `test` Docker image targets, tagged with the Jenkins build number.
+3. **Test** — runs the test image. A failing test stops the pipeline before deployment.
+4. **Deploy** — removes the previous `devops-jenkins-cicd` container if present, starts the new image on `127.0.0.1:3000`, and retries the `/health` check. The pipeline fails if the application does not become healthy.
+
+The pipeline disables concurrent builds to prevent overlapping deployments and has a 20-minute timeout. Docker image builds use `--pull` so they refresh their base image.
+
+## GitHub integration and SCM polling
+
+Jenkins monitors the repository's `main` branch using the `pollSCM('H/5 * * * *')` trigger in the `Jenkinsfile`. Jenkins checks for repository changes approximately every five minutes and automatically schedules a build when it finds a new commit. The controller must be running and able to access GitHub for polling to work.
+
+The pipeline also declares Jenkins' `githubPush()` trigger, but **a GitHub webhook is not configured**. SCM polling is the verified automatic trigger for this local setup; no publicly reachable Jenkins endpoint is needed.
+
+The Jenkins job is already configured with the GitHub repository URL:
+
+```text
+https://github.com/bhemnath7/devops-jenkins-cicd
+```
+
+It uses **Pipeline script from SCM**, branch `*/main`, and script path `Jenkinsfile`. No GitHub credentials are embedded in the repository. Because Jenkins is bound to localhost, GitHub cannot send it a webhook from the public internet.
+
+## Execution and verification
+
+Run the application tests locally:
+
+```powershell
+npm test
+```
+
+Inspect Jenkins and its builds:
+
+```powershell
+docker compose ps
+docker exec devops-jenkins docker version
+```
+
+Open [the Jenkins job](http://localhost:8080/job/devops-jenkins-cicd/) and select a build to view its Checkout, Build, Test, and Deploy stage results.
+
+Check the deployed application and container:
+
+```powershell
 curl.exe --fail --show-error http://localhost:3000/
+curl.exe --fail --show-error http://localhost:3000/health
 docker ps --filter "name=devops-jenkins-cicd"
 ```
 
-The health endpoint returns `{"status":"ok"}`. The root endpoint returns the service name and a short description. Make a change, commit and push it to the configured branch, then check the Jenkins job: the SCM poll should discover the change within about five minutes. A manual **Build Now** is also available.
-
-Stop Jenkins without deleting its saved configuration:
+To stop Jenkins without removing its saved configuration:
 
 ```powershell
 docker compose down
 ```
 
-Start it again with `docker compose up -d`. The deployed application container is managed separately by the pipeline and continues running until replaced or explicitly removed.
+The separately deployed application container is not stopped by `docker compose down`.
 
-## Verification status
+## Actual verification results
 
-Verified locally:
+The following results have been verified for this project:
 
-- All three application tests pass on Windows and inside the Docker test image.
-- Both Docker image targets build; a runtime container starts and responds on `/` and `/health`.
-- Docker Compose configuration validates, and the Jenkins controller image builds with the required plugins.
-- Jenkins serves its first-run setup page on localhost; the controller's Docker CLI, Buildx plugin, and mounted engine connection respond successfully.
+- The Node.js application runs and responds successfully at `/`; `/health` returns `{"status":"ok"}`.
+- Three automated application tests pass.
+- Both the runtime and test Docker image targets build successfully; the Docker-based test run passes.
+- The runtime Docker container starts and the application is accessible at `http://localhost:3000`.
+- Jenkins runs locally at `http://localhost:8080` and can use Docker to build and deploy containers.
+- The Jenkins job `devops-jenkins-cicd` retrieves the `Jenkinsfile` from the GitHub repository using Pipeline script from SCM.
+- Pipeline **Build #1** completed successfully, including Checkout, Build, Test, and Deploy. All three tests passed in Jenkins, and the deployment health check returned `{"status":"ok"}`.
+- After a README change was pushed to GitHub, Jenkins SCM polling detected the commit without a manual build request. **Build #2** started automatically and completed successfully.
 
-The Jenkins pipeline itself and an automatic GitHub-triggered run still require the one-time Jenkins administrator setup, a GitHub repository, and the Pipeline job configuration described above. No GitHub repository was created and no code was pushed.
+Automatic triggering was verified through SCM polling. No GitHub webhook was configured.
 
 ## Screenshots
 
-No screenshots are included yet. After the first successful local run, capture the Jenkins job's green stage view and the application response at `http://localhost:3000/health`, then add the images to a `screenshots/` directory and link them here.
+No screenshots are currently included in the repository. Screenshots can be added here when captured:
 
-## Interview review
+- Jenkins job showing the successful pipeline stages.
+- Jenkins Build #2 showing the automatically triggered successful run.
+- The application response from `http://localhost:3000/health`.
 
-1. **What is Jenkins, and how is it used in CI/CD?** Jenkins is an automation server that runs repeatable jobs such as compiling, testing, and deploying software in response to configured triggers.
-2. **What is a Jenkinsfile?** A `Jenkinsfile` is a text file in the source repository that defines a Jenkins Pipeline as code.
-3. **How do you create and configure Jenkins pipelines?** Install the needed Jenkins plugins, create a Pipeline job that loads a `Jenkinsfile` from source control, configure repository credentials if needed, and set up a push trigger or SCM polling.
-4. **What are common pipeline stages?** Checkout, build, test, package, and deploy. This assignment demonstrates checkout, image build, automated tests, and deployment.
-5. **Declarative versus scripted pipelines?** Declarative pipelines use a structured `pipeline {}` syntax with defined sections such as `agent`, `stages`, and `post`. Scripted pipelines use Groovy code inside `node {}` and allow more procedural control, but require more code and structure to maintain.
-jenkins working
+## Conclusion
+
+This project implements and verifies a local Jenkins and Docker CI/CD workflow for a small Node.js application. GitHub SCM polling triggers pipeline runs for new commits, tests must pass before deployment, and the deployed service is available locally on port `3000`. The implementation and setup are documented alongside the source code in the [GitHub repository](https://github.com/bhemnath7/devops-jenkins-cicd).
